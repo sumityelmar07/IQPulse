@@ -3020,12 +3020,38 @@ def overview_dashboard():
         total_users_row = cursor.fetchone()
         total_users = int(total_users_row['total_users']) if (total_users_row and total_users_row['total_users'] is not None) else 0
 
+        # Total Requests count (every submitted drawing revision counts as 1 request,
+        # including batch submissions where N drawings = N requests)
+        req_conditions = []
+        req_params = []
+        if start_date:
+            req_conditions.append("DATE(COALESCE(dr.created_at, dr.reviewed_date)) >= %s")
+            req_params.append(start_date)
+        if end_date:
+            req_conditions.append("DATE(COALESCE(dr.created_at, dr.reviewed_date)) <= %s")
+            req_params.append(end_date)
+        if teams:
+            placeholders = ', '.join(['%s'] * len(teams))
+            req_conditions.append(f"u_cre.team IN ({placeholders})")
+            req_params.extend(teams)
+        req_where_clause = ("WHERE " + " AND ".join(req_conditions)) if req_conditions else ""
+        cursor.execute(f"""
+            SELECT COUNT(dr.id) as total_requests
+            FROM drawing_revisions dr
+            JOIN drawings d ON dr.drawing_id = d.id
+            JOIN users u_cre ON d.creator_id = u_cre.id
+            {req_where_clause}
+        """, tuple(req_params))
+        total_requests_row = cursor.fetchone()
+        total_requests = int(total_requests_row['total_requests']) if (total_requests_row and total_requests_row['total_requests'] is not None) else 0
+
         return jsonify({
             "kpis": {
                 "totalAudits": total_audits,
                 "uniqueDrawings": unique_drawings,
                 "passRatio": round(pass_ratio, 1),
                 "totalUsers": total_users,
+                "totalRequests": total_requests,
                 "pendingReviews": 0 # Placeholder if no specific column
             },
             "statusDistribution": status_distribution,
